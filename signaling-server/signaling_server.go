@@ -204,6 +204,8 @@ func main() {
 	http.HandleFunc("/api/rooms/",		handleRoomsSubroutes)
 	http.HandleFunc("/api/invites/", 	handleAcceptInvite)
 	http.HandleFunc("/api/account", 	handleDeleteAccount)
+	http.HandleFunc("/api/account/avatar", handleAccountAvatar)
+	http.HandleFunc("/api/users/", 		handleUserAvatar)
 	http.HandleFunc("/api/directs", 	handleDirects)
 	http.HandleFunc("/api/directs/", 	handleDirects)
 	http.HandleFunc("/ws", 				handleWS)

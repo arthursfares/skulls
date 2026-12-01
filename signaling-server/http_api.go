@@ -65,9 +65,11 @@ func handleRooms(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		records, err := store.RoomsFor(username)
 		if err != nil { writeError(w, http.StatusInternalServerError, "failed to load rooms"); return }
+		icons, err := store.RoomIconVersions(username)
+		if err != nil { writeError(w, http.StatusInternalServerError, "failed to load rooms"); return }
 		rooms := make([]RoomSummary, 0, len(records))
 		for _, rec := range records {
-			rooms = append(rooms, RoomSummary{ ID: rec.ID, Name: rec.Name, Owner: rec.Owner })
+			rooms = append(rooms, RoomSummary{ ID: rec.ID, Name: rec.Name, Owner: rec.Owner, Icon: icons[rec.ID] })
 		}
 		invRecords, err := store.InvitesFor(username)
 		if err != nil { writeError(w, http.StatusInternalServerError, "failed to load invites"); return }
@@ -80,7 +82,10 @@ func handleRooms(w http.ResponseWriter, r *http.Request) {
 		if err != nil { writeError(w, http.StatusInternalServerError, "failed to load direct messages"); return }
 		incoming, outgoing, err := store.DirectRequestsFor(username)
 		if err != nil { writeError(w, http.StatusInternalServerError, "failed to load direct messages"); return }
+		avatars, err := store.AvatarVersionsFor(username)
+		if err != nil { writeError(w, http.StatusInternalServerError, "failed to load avatars"); return }
 		writeJSON(w, http.StatusOK, map[string]any{
+			"avatars":        avatars, // username -> avatar version, for users with one
 			"rooms":          rooms,
 			"invites":        invites,
 			"directs":        directs,
@@ -108,7 +113,7 @@ func handleRooms(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleRoomsSubroutes(w http.ResponseWriter, r *http.Request) {
-	// /api/rooms/{roomID}/messages[/{id}/image] and /api/rooms/{roomID}/events
+	// /api/rooms/{roomID}/messages[/{id}/image], /api/rooms/{roomID}/events and /api/rooms/{roomID}/icon
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/rooms/"), "/")
 	if len(parts) >= 2 && parts[0] != "" {
 		switch {
@@ -118,6 +123,8 @@ func handleRoomsSubroutes(w http.ResponseWriter, r *http.Request) {
 			handleMessageImage(w, r, parts[0], parts[2]); return
 		case len(parts) == 2 && parts[1] == "events":
 			handleEvents(w, r); return
+		case len(parts) == 2 && parts[1] == "icon":
+			handleRoomIcon(w, r, parts[0]); return
 		}
 	}
 	if strings.HasSuffix(r.URL.Path, "/invite") { handleInvite(w, r); return }

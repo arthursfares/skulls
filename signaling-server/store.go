@@ -38,6 +38,8 @@ type dbUser struct {
 	Username     string `gorm:"primaryKey"`
 	PasswordHash string `gorm:"not null"`
 	CreatedAt    time.Time
+	// only so AutoMigrate emits user_avatars.username ON DELETE CASCADE
+	Avatar *dbUserAvatar `gorm:"foreignKey:Username;references:Username;constraint:OnDelete:CASCADE"`
 }
 
 func (dbUser) TableName() string { return "users" }
@@ -57,6 +59,7 @@ type dbRoom struct {
 	Members []dbRoomMember `gorm:"foreignKey:RoomID;references:ID;constraint:OnDelete:CASCADE"`
 	Invites []dbInvite     `gorm:"foreignKey:RoomID;references:ID;constraint:OnDelete:CASCADE"`
 	Messages []dbMessage   `gorm:"foreignKey:RoomID;references:ID;constraint:OnDelete:CASCADE"`
+	Icon     *dbRoomIcon   `gorm:"foreignKey:RoomID;references:ID;constraint:OnDelete:CASCADE"`
 }
 
 func (dbRoom) TableName() string { return "rooms" }
@@ -109,7 +112,7 @@ func NewStore(path string, chat *chatCipher) (*Store, error) {
 		if err := gdb.Exec(pragma).Error; err != nil { sqlDB.Close(); return nil, err }
 	}
 	// create table schemas if not exist
-	if err := gdb.AutoMigrate(&dbUser{}, &dbRoom{}, &dbRoomMember{}, &dbInvite{}, &dbMessage{}, &dbMessageImage{}, &dbDirectRequest{}); err != nil {
+	if err := gdb.AutoMigrate(&dbUser{}, &dbRoom{}, &dbRoomMember{}, &dbInvite{}, &dbMessage{}, &dbMessageImage{}, &dbDirectRequest{}, &dbUserAvatar{}, &dbRoomIcon{}); err != nil {
 		sqlDB.Close(); return nil, err
 	}
 	// AutoMigrate can't express a case-insensitive composite unique
