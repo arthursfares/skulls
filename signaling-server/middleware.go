@@ -10,8 +10,10 @@ import (
 	"golang.org/x/time/rate"
 )
 
-func newIPLimiter() *ipLimiter {
-	l := &ipLimiter{limiters: make(map[string]*rate.Limiter)}
+// NOTE. newIPLimiter allows each key one request per `every`, with bursts of
+// up to `burst`.
+func newIPLimiter(every time.Duration, burst int) *ipLimiter {
+	l := &ipLimiter{limiters: make(map[string]*rate.Limiter), every: every, burst: burst}
 	go l.cleanup()
 	return l
 }
@@ -25,15 +27,14 @@ func (l *ipLimiter) cleanup() {
 	}
 }
 
-// NOTE. getLimiter returns (creating if needed) a limiter allowing ~5 requests 
-// per minute with a burst of 5, per IP.
-func (l *ipLimiter) getLimiter(ip string) *rate.Limiter {
+// NOTE. getLimiter returns (creating if needed) the limiter for one key.
+func (l *ipLimiter) getLimiter(key string) *rate.Limiter {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	lim, ok := l.limiters[ip]
+	lim, ok := l.limiters[key]
 	if !ok {
-		lim = rate.NewLimiter(rate.Every(12*time.Second), 5)
-		l.limiters[ip] = lim
+		lim = rate.NewLimiter(rate.Every(l.every), l.burst)
+		l.limiters[key] = lim
 	}
 	return lim
 }
@@ -50,7 +51,8 @@ func clientIP(r *http.Request) string {
 }
 
 
-var authLimiter = newIPLimiter()
+// ~5 requests per minute with a burst of 5, per IP
+var authLimiter = newIPLimiter(12*time.Second, 5)
 
 
 func rateLimited(h http.HandlerFunc) http.HandlerFunc {
