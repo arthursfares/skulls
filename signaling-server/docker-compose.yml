@@ -13,6 +13,16 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  rtc-client-web:
+    build: ../rtc-client-web
+    restart: unless-stopped
+    expose:
+      - "3000"
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -27,6 +37,8 @@ services:
       - internal
     depends_on:
       signaling-server:
+        condition: service_healthy
+      rtc-client-web:
         condition: service_healthy
 
 networks:
