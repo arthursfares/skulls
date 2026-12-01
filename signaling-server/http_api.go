@@ -99,6 +99,7 @@ func handleRooms(w http.ResponseWriter, r *http.Request) {
 func handleRoomsSubroutes(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/invite") { handleInvite(w, r); return }
 	if strings.HasSuffix(r.URL.Path, "/members") { handleRoomMembers(w, r); return }
+	if strings.HasSuffix(r.URL.Path, "/presence") { handlePresence(w, r); return }
 	handleDeleteRoom(w, r)
 }
 
@@ -194,7 +195,7 @@ func handleRoomMembers(w http.ResponseWriter, r *http.Request) {
 	}
 	pending := make([]string, 0, len(invites))
 	for _, inv := range invites { pending = append(pending, inv.To) }
-	writeJSON(w, http.StatusOK, RoomMembersResponse{Owner: room.Owner, Members: room.Members, PendingInvites: pending})
+	writeJSON(w, http.StatusOK, RoomMembersResponse{Owner: room.Owner, Members: room.Members, PendingInvites: pending, InCall: callParticipants(roomID)})
 }
 
 // NOTE. handleAcceptInvite handles POST /api/invites/{roomID}/accept
