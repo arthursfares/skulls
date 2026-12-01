@@ -20,6 +20,8 @@ a local SQLite database via GORM.
 ## Running locally
 
 ```
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o signaling-server .
+# use GOARCH=arm64 instead if server is ARM
 go run .
 ```
 
@@ -28,21 +30,31 @@ directory on first run.
 
 ## Running with Docker Compose
 
-Brings up the signaling server behind Caddy, which terminates TLS
-automatically via Let's Encrypt.
+Brings up the signaling server and the web client
+([`rtc-client-web/`](../rtc-client-web/)) behind Caddy, which terminates TLS
+automatically via Let's Encrypt. Two subdomains, both pointing at this host:
 
-1. Edit `Caddyfile` and replace `signal.example.com` with your real domain
-   (DNS must already point at the host). For local testing without a
-   domain/TLS, use the commented `:80` block instead.
+- `signal.example.com` -> `signaling-server:8080` only. Use this as the TUI
+  client's `SIGNALING_SERVER_URL`.
+- `app.example.com` -> the web client. Its `/api/*` and `/ws` are also routed
+  to `signaling-server:8080`, so the browser stays on one origin and the Go
+  server needs no CORS. Everything else goes to `rtc-client-web:3000`.
+
+1. Edit `Caddyfile` and replace `signal.example.com` and `app.example.com`
+   with your real subdomains (DNS records for both must already point at the
+   host). For local testing without a domain/TLS, use the commented `:80`
+   block instead.
 2. `docker compose up -d --build`
 
 Services:
 
-- `signaling-server` — the Go binary, internal network only, not published to the host
-- `caddy` — reverse proxy, listens on `80`/`443`, forwards to `signaling-server:8080`
+- `signaling-server`: the Go binary, internal network only, not published to the host
+- `rtc-client-web`: the Next.js web client (standalone build), internal network only
+- `caddy`: reverse proxy, listens on `80`/`443`, routes by path as above
 
-Caddy waits for `signaling-server` to report healthy (its Docker `HEALTHCHECK`
-does a TCP probe on `8080`) before it starts routing traffic.
+Caddy waits for `signaling-server` and `rtc-client-web` to report healthy
+(their Docker `HEALTHCHECK`s probe `8080` and `3000`) before it starts
+routing traffic.
 
 ## Data persistence
 
