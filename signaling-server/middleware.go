@@ -3,6 +3,7 @@ package main
 import (
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -61,4 +62,43 @@ func rateLimited(h http.HandlerFunc) http.HandlerFunc {
 		}
 		h(w, r)
 	}
+}
+
+// NOTE. allowedOrigins comes from ALLOWED_ORIGINS, a comma-separated list of
+// browser origins (e.g. "https://skulls.vercel.app,https://app.example.com")
+// allowed to call the REST API cross-origin. Empty means no CORS headers at
+// all, so only same-origin browsers (and non-browser clients like the TUI)
+// can use the API.
+var allowedOrigins = parseOrigins(os.Getenv("ALLOWED_ORIGINS"))
+
+func parseOrigins(raw string) map[string]bool {
+	origins := make(map[string]bool)
+	for _, o := range strings.Split(raw, ",") {
+		o = strings.TrimRight(strings.TrimSpace(o), "/")
+		if o != "" { origins[o] = true }
+	}
+	return origins
+}
+
+// NOTE. cors lets the web client, hosted on another origin, call /api/*. The
+// client sends an Authorization header and JSON bodies, so browsers send an
+// OPTIONS preflight first; that is answered here without reaching the handlers.
+// /ws doesn't need this: the WebSocket upgrader does its own origin check.
+func cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && allowedOrigins[origin] {
+			h := w.Header()
+			h.Add("Vary", "Origin")
+			h.Set("Access-Control-Allow-Origin", origin)
+			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+				h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				h.Set("Access-Control-Max-Age", "600")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }

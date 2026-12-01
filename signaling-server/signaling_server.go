@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
 	"sync"
 
 	"github.com/google/uuid"
@@ -212,5 +213,6 @@ func main() {
 	http.HandleFunc("/ws", 				handleWS)
 	
 	log.Println("signaling server on :8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	if len(allowedOrigins) > 0 { log.Println("CORS allowed origins:", os.Getenv("ALLOWED_ORIGINS")) }
+	log.Fatal(http.ListenAndServe(":8080", cors(http.DefaultServeMux)))
 }
