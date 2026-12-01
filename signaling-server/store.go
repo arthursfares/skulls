@@ -51,6 +51,8 @@ type dbRoom struct {
 	// DirectKey is NULL for normal rooms
 	Direct    bool    `gorm:"not null;default:false"`
 	DirectKey *string `gorm:"column:direct_key"`
+	// express call, opened from a link (see calls.go)
+	Express   bool    `gorm:"not null;default:false"`
 	// Members/Invites aren't populated by any query (members are fetched
 	// separately via membersOf); they exist only so AutoMigrate emits the
 	// room_id foreign key with ON DELETE CASCADE on room_members/invites.
@@ -216,7 +218,7 @@ func (s *Store) DeleteAccount(username string, password string) error {
 // NOTE. CountRoomsOwnedBy returns how many rooms username currently owns.
 func (s *Store) CountRoomsOwnedBy(username string) (int, error) {
 	var count int64
-	err := s.db.Model(&dbRoom{}).Where("owner = ? AND NOT direct", username).Count(&count).Error
+	err := s.db.Model(&dbRoom{}).Where("owner = ? AND NOT direct AND NOT express", username).Count(&count).Error
 	if err != nil { return 0, err }
 	return int(count), nil
 }
@@ -227,7 +229,7 @@ func (s *Store) CreateRoom(name string, owner string) (RoomRecord, error) {
 		// Re-check the count inside the transaction so two concurrent creates
 		// from the same user can't both slip in under the limit.
 		var count int64
-		if err := tx.Model(&dbRoom{}).Where("owner = ? AND NOT direct", owner).Count(&count).Error; err != nil {
+		if err := tx.Model(&dbRoom{}).Where("owner = ? AND NOT direct AND NOT express", owner).Count(&count).Error; err != nil {
 			return err
 		}
 		if count >= MaxRoomsPerUser { return ErrRoomLimitReached }
@@ -278,7 +280,7 @@ func (s *Store) RoomsFor(username string) ([]RoomRecord, error) {
 	var rooms []dbRoom
 	err := s.db.
 		Joins("JOIN room_members m ON m.room_id = rooms.id").
-		Where("m.username = ? AND NOT rooms.direct", username).
+		Where("m.username = ? AND NOT rooms.direct AND NOT rooms.express", username).
 		Order("rooms.created_at DESC").
 		Find(&rooms).Error
 	if err != nil { return nil, err }
@@ -410,6 +412,7 @@ func (s *Store) Invite(roomID string, from string, to string) error {
 		return err
 	}
 	if room.Direct { return ErrDirectRoom }
+	if room.Express { return ErrExpressRoom }
 	if room.Owner != from { return ErrNotOwner }
 	// check if the invited user exists
 	var userCount int64
