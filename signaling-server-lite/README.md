@@ -7,7 +7,7 @@ a local SQLite database via GORM.
 
 This is the original, TUI-only signaling server, frozen as it was before the
 web client work. It serves everything the TUI client ([`rtc-client/`](../rtc-client/))
-needs and nothing else: no stored room chat, direct messages, avatars or CORS,
+needs and nothing else: no stored room chat, direct messages or CORS,
 and no `CHAT_ENCRYPTION_KEY` to manage. If you also want the web client
 ([`rtc-client-web/`](../rtc-client-web/)), use [`signaling-server/`](../signaling-server/)
 instead.
