@@ -6,13 +6,6 @@ encrypted at rest), and relays WebRTC signaling (offer/answer/ICE) between
 connected peers over `/ws`. State is persisted to a local SQLite database via
 GORM.
 
-It serves both the TUI client ([`rtc-client/`](../rtc-client/)) and the web
-client ([`rtc-client-web/`](../rtc-client-web/)). If you only use the TUI,
-[`signaling-server-lite/`](../signaling-server-lite/) is the original, smaller
-server without the web-oriented features (stored chat, direct messages,
-avatars, CORS) or the encryption key setup. Both use the same service and
-volume names, so run one or the other, not both.
-
 ## Layout
 
 - `signaling_server.go` — entrypoint, WebSocket handler, message relay
@@ -140,27 +133,6 @@ toward the 10-rooms-per-user limit. `GET /api/rooms` lists DMs separately
 
 Deleting an account deletes every DM it was in. Room invites can also be
 declined now: `POST /api/invites/{roomId}/decline`.
-
-## Profile pictures and room icons
-
-Users can set an avatar, and room owners an icon for their room. Clients crop
-and shrink them before upload (the web client sends a 256px WebP); the server
-takes JPEG/PNG/GIF/WebP up to 512 KiB and stores them unencrypted.
-`GET /api/rooms` reports a version (last change, unix ms) for each: `icon` on
-every room, and `avatars` (username -> version) for everyone you share a room,
-DM, invite or DM request with. Clients refetch a picture when its version
-changes. Both are additive, so the TUI ignores them.
-
-- `POST /api/account/avatar {image:<base64>}`: set yours. Returns `{version}`.
-- `DELETE /api/account/avatar`: remove yours.
-- `GET /api/users/{name}/avatar`: anyone's, for any signed-in user.
-- `POST|DELETE /api/rooms/{id}/icon`: set or remove a room's icon (owner only,
-  not for DMs).
-- `GET /api/rooms/{id}/icon`: a room's icon, for its members.
-
-The GETs answer 404 when no picture is set. With `?v=<version>` they're cached
-by the browser for good, since a new picture gets a new version. Avatars are
-deleted with their account, icons with their room.
 
 ## Data persistence
 

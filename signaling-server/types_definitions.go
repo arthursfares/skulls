@@ -44,7 +44,6 @@ type RoomSummary struct {
 	ID    			string 					`json:"id"`
 	Name  			string 					`json:"name"`
 	Owner 			string 					`json:"owner"`
-	Icon			int64					`json:"icon,omitempty"`		// icon version (see avatars.go); 0 = none
 }
  
 // DirectSummary is one of the user's direct messages (GET /api/rooms "directs").
