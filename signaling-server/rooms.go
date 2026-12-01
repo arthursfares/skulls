@@ -67,8 +67,9 @@ func (room *Room) broadcast(exclude string, msg SignalMessage) {
 
 // NOTE. notifyRoomDeleted tells everyone currently connected to roomID that the 
 // room is gone, then closes their connections shortly after so the notice 
-// has a chance to flush.
+// has a chance to flush. Event stream watchers get an "ended" event.
 func notifyRoomDeleted(roomID string) {
+	endStreams(roomID)
 	room, ok := lookupRoom(roomID)
 	if !ok { return }
 	room.mu.Lock()
