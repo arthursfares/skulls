@@ -30,6 +30,10 @@ directory on first run.
 
 ## Configuration
 
+- `DB_PATH`: SQLite database file. Defaults to `skulls.db`; a relative path
+  resolves against the working directory. SQLite keeps its `-wal` and `-shm`
+  files next to it under the same name.
+
 - `ALLOWED_ORIGINS`: comma-separated browser origins allowed to call `/api/*` cross-origin.
   Needed when the web client ([`rtc-client-web/`](../rtc-client-web/)) is
   hosted on another origin. Unset means no CORS headers: only
