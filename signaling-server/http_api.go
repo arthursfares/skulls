@@ -97,6 +97,18 @@ func handleRooms(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleRoomsSubroutes(w http.ResponseWriter, r *http.Request) {
+	// /api/rooms/{roomID}/messages[/{id}/image] and /api/rooms/{roomID}/events
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/rooms/"), "/")
+	if len(parts) >= 2 && parts[0] != "" {
+		switch {
+		case len(parts) == 2 && parts[1] == "messages":
+			handleMessages(w, r, parts[0]); return
+		case len(parts) == 4 && parts[1] == "messages" && parts[3] == "image":
+			handleMessageImage(w, r, parts[0], parts[2]); return
+		case len(parts) == 2 && parts[1] == "events":
+			handleEvents(w, r); return
+		}
+	}
 	if strings.HasSuffix(r.URL.Path, "/invite") { handleInvite(w, r); return }
 	if strings.HasSuffix(r.URL.Path, "/members") { handleRoomMembers(w, r); return }
 	if strings.HasSuffix(r.URL.Path, "/presence") { handlePresence(w, r); return }
