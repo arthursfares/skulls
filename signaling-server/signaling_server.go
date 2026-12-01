@@ -200,8 +200,12 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 
 
 func main() {
-	s, err := NewStore("skulls.db")
+	// DB_PATH: SQLite file to use; relative paths resolve against the working dir
+	dbPath := os.Getenv("DB_PATH")
+	if dbPath == "" { dbPath = "skulls.db" }
+	s, err := NewStore(dbPath)
 	if err != nil { log.Fatal("store init error:", err) }
+	log.Println("database:", dbPath)
 	store = s
 
 	http.HandleFunc("/api/register", 	rateLimited(handleRegister))
