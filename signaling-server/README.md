@@ -28,33 +28,49 @@ go run .
 Listens on `:8080` and creates `skulls.db` (WAL mode) in the current
 directory on first run.
 
+## Configuration
+
+- `ALLOWED_ORIGINS`: comma-separated browser origins allowed to call `/api/*` cross-origin.
+  Needed when the web client ([`rtc-client-web/`](../rtc-client-web/)) is
+  hosted on another origin. Unset means no CORS headers: only
+  same-origin browsers and non-browser clients (the TUI) can use the API.
+  `/ws` isn't affected; the WebSocket upgrader accepts any origin.
+
+```
+ALLOWED_ORIGINS=https://your-app.another-host-service.app ./signaling-server
+```
+
 ## Running with Docker Compose
 
-Brings up the signaling server and the web client
-([`rtc-client-web/`](../rtc-client-web/)) behind Caddy, which terminates TLS
-automatically via Let's Encrypt. Two subdomains, both pointing at this host:
+Brings up the signaling server behind Caddy, which terminates TLS
+automatically via Let's Encrypt. `signal.example.com` -> `signaling-server:8080`.
+Use it as the TUI client's `SIGNALING_SERVER_URL` and the web client's
+`NEXT_PUBLIC_SIGNALING_URL`.
 
-- `signal.example.com` -> `signaling-server:8080` only. Use this as the TUI
-  client's `SIGNALING_SERVER_URL`.
-- `app.example.com` -> the web client. Its `/api/*` and `/ws` are also routed
-  to `signaling-server:8080`, so the browser stays on one origin and the Go
-  server needs no CORS. Everything else goes to `rtc-client-web:3000`.
-
-1. Edit `Caddyfile` and replace `signal.example.com` and `app.example.com`
-   with your real subdomains (DNS records for both must already point at the
-   host). For local testing without a domain/TLS, use the commented `:80`
-   block instead.
-2. `docker compose up -d --build`
+1. Edit `Caddyfile` and replace `signal.example.com` with your real domain
+   (its DNS record must already point at the host). For local testing without
+   a domain/TLS, use the commented `:80` block instead.
+2. `ALLOWED_ORIGINS=https://your-app.another-host-service.app docker compose up -d --build`
+   (or put `ALLOWED_ORIGINS` in a `.env` file next to `docker-compose.yml`)
 
 Services:
 
 - `signaling-server`: the Go binary, internal network only, not published to the host
-- `rtc-client-web`: the Next.js web client (standalone build), internal network only
-- `caddy`: reverse proxy, listens on `80`/`443`, routes by path as above
+- `caddy`: reverse proxy, listens on `80`/`443`
 
-Caddy waits for `signaling-server` and `rtc-client-web` to report healthy
-(their Docker `HEALTHCHECK`s probe `8080` and `3000`) before it starts
-routing traffic.
+Caddy waits for `signaling-server` to report healthy (its Docker
+`HEALTHCHECK` probes `8080`) before it starts routing traffic.
+
+### Self-hosting the web client (optional)
+
+`docker-compose.yml` and`Caddyfile` keep a commented-out setup 
+for self-hosting the web client: an `rtc-client-web` service 
+(built from `../rtc-client-web`, so that folder must
+be on the host) and an `app.example.com` block that routes `/api/*` and `/ws`
+to `signaling-server:8080` and everything else to `rtc-client-web:3000`. The
+browser then stays on one origin, so `ALLOWED_ORIGINS` isn't needed.
+Uncomment the service, its `depends_on` entry under `caddy`, and the Caddy
+block.
 
 ## Data persistence
 
