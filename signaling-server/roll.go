@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"math/rand"
 	"regexp"
 	"strconv"
@@ -35,4 +36,31 @@ func sumInts(nums []int) int {
 	total := 0
 	for _, n := range nums { total += n }
 	return total
+}
+
+// NOTE. performRoll rolls for roller in roomID, saves the result to the room's
+// chat history (so members outside the call see it), and broadcasts it to the
+// call as "roll-result" (what the TUI shows). Rolls from /ws and from the REST
+// API both come through here. err is only a bad notation; a failure to save
+// is logged, and the call still gets the result.
+func performRoll(roomID, roller, notation string) (ChatMessage, bool, error) {
+	count, sides, modifier, err := parseDiceNotation(notation)
+	if err != nil { return ChatMessage{}, false, err }
+	results := rollDice(count, sides)
+	total := sumInts(results) + modifier
+	msg, saveErr := postMessage(roomID, roller, "roll", "", messagePayload{Notation: notation, Results: results, Total: total}, nil, "")
+	if saveErr != nil { log.Println("saving roll:", saveErr) }
+	if room, ok := lookupRoom(roomID); ok {
+		room.broadcast("", SignalMessage{
+			Type: "roll-result",
+			From: "server",
+			Data: mustJSON(map[string]any{
+				"roller":   roller,
+				"notation": notation,
+				"results":  results,
+				"total":    total,
+			}),
+		})
+	}
+	return msg, saveErr == nil, nil
 }
