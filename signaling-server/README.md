@@ -14,6 +14,7 @@ GORM.
 - `messages.go` — chat message storage
 - `chatcrypto.go` — AES-256-GCM encryption of stored messages
 - `events.go` — per-room server-sent event streams (presence, chat)
+- `calls.go` — express calls opened from a link, and ending them once empty
 - `directs.go`, `directs_api.go` — direct messages (two-person rooms)
 - `middleware.go` — per-IP rate limiting on auth endpoints
 - `rooms.go` — in-memory room/peer state
@@ -115,6 +116,24 @@ broadcast to the call as `roll-result` over `/ws`.
   reconnecting `EventSource` gets what it missed via `Last-Event-ID`).
 
 Messages are deleted with their room.
+
+## Calls from a link
+
+The web client's calls, Google Meet style. A call is a room with the
+`express` flag whose id is a code like `abc-defg-hij`; once joined, chat,
+`/members`, `/events` and `/ws` work as for any room. Calls aren't listed by
+`GET /api/rooms` and don't count toward the room limit, so the TUI never sees
+them.
+
+- `POST /api/calls`: open a call, `{"id","owner"}`. At most 5 open per user.
+- `POST /api/calls/{id}/join`: become a member (anyone signed in with the
+  code). 404 if it doesn't exist or has ended. Rate-limited per user.
+- `DELETE /api/rooms/{id}`: the owner ends it for everyone. Call sockets get
+  `room-deleted`; event streams get an `ended` event.
+- `GET /api/me`: `{"username"}`, to check a stored session.
+
+A call is deleted, with its members and chat, once nobody has had it open (in
+the call or on its event stream) for 60 seconds. Calls can't take invites.
 
 ## Direct messages
 
