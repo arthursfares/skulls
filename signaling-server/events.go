@@ -13,7 +13,8 @@ import (
 // Room event streams (server-sent events) for room members, in the call or not:
 //
 //   - GET /api/rooms/{roomID}/events?token=...[&after=<message id>]
-//     "presence" events (who's in the call) and "message" events (room chat).
+//     "presence" events (who's in the call), "message" events (room chat) and
+//     "ended" (the room was deleted: the stream closes, and reconnecting fails).
 //   - GET /api/rooms/{roomID}/presence?token=...
 //     the older presence-only stream: unnamed events, each the JSON []PeerInfo.
 //
@@ -26,6 +27,8 @@ type roomSub struct {
 	msgs     chan ChatMessage // new messages, in id order
 	lagged   chan struct{}    // closed if msgs overflowed: the stream ends and the client catches up on reconnect
 	lagOnce  sync.Once
+	ended    chan struct{}    // closed when the room is deleted
+	endOnce  sync.Once
 }
 
 var hub = struct {
@@ -39,6 +42,7 @@ func subscribeRoom(roomID, username string) *roomSub {
 		poke:     make(chan struct{}, 1),
 		msgs:     make(chan ChatMessage, 64),
 		lagged:   make(chan struct{}),
+		ended:    make(chan struct{}),
 	}
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
@@ -64,6 +68,15 @@ func notifyPresence(roomID string) {
 		case sub.poke <- struct{}{}:
 		default:
 		}
+	}
+}
+
+// NOTE. endStreams tells every watcher of roomID that it's gone.
+func endStreams(roomID string) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	for sub := range hub.subs[roomID] {
+		sub.endOnce.Do(func() { close(sub.ended) })
 	}
 }
 
@@ -158,6 +171,9 @@ func handleEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-sub.lagged:
 			return
+		case <-sub.ended:
+			write("event: ended\ndata: {}\n\n")
+			return
 		case <-sub.poke:
 			if !sendPresence() { return }
 		case m := <-sub.msgs:
@@ -188,6 +204,8 @@ func handlePresence(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-sub.ended:
 			return
 		case <-sub.poke:
 			if !send() { return }
