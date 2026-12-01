@@ -108,6 +108,8 @@ func (s *Store) AddMessage(roomID, author, kind, recipient string, p messagePayl
 	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("Image").Create(&row).Error; err != nil { return err }
+		// a new message reopens a DM for whoever closed it
+		if err := tx.Model(&dbRoomMember{}).Where("room_id = ? AND hidden", roomID).Update("hidden", false).Error; err != nil { return err }
 		if image == nil { return nil }
 		imgKeyID, imgNonce, imgCiphertext, err := s.chat.seal(image, imageAAD(roomID, row.ID))
 		if err != nil { return err }

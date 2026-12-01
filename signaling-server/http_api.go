@@ -75,7 +75,18 @@ func handleRooms(w http.ResponseWriter, r *http.Request) {
 		for _, inv := range invRecords {
 			invites = append(invites, InviteSummary{ RoomID: inv.RoomID, RoomName: inv.RoomName, From: inv.From })
 		}
-		writeJSON(w, http.StatusOK, map[string]any{ "rooms": rooms, "invites": invites })
+		// DMs are listed apart from rooms, so clients that don't know them (the TUI) never see them
+		directs, err := store.DirectsFor(username)
+		if err != nil { writeError(w, http.StatusInternalServerError, "failed to load direct messages"); return }
+		incoming, outgoing, err := store.DirectRequestsFor(username)
+		if err != nil { writeError(w, http.StatusInternalServerError, "failed to load direct messages"); return }
+		writeJSON(w, http.StatusOK, map[string]any{
+			"rooms":          rooms,
+			"invites":        invites,
+			"directs":        directs,
+			"directRequests": incoming, // usernames asking us for a DM
+			"directPending":  outgoing, // usernames we asked, still unanswered
+		})
 
 	case http.MethodPost:
 		var req struct{ Name string }
@@ -124,7 +135,7 @@ func handleDeleteRoom(w http.ResponseWriter, r *http.Request) {
 	if err := store.DeleteRoom(roomID, username); err != nil {
 		status := http.StatusBadRequest
 		switch err {
-		case ErrNotOwner:
+		case ErrNotOwner, ErrDirectRoom:
 			status = http.StatusForbidden
 		case ErrRoomNotFound:
 			status = http.StatusNotFound
@@ -146,6 +157,9 @@ func handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil { writeError(w, http.StatusBadRequest, "invalid request body"); return }
 	ownedRoomIDs, err := store.RoomIDsOwnedBy(username)
 	if err != nil { writeError(w, http.StatusInternalServerError, "failed to load rooms"); return }
+	directIDs, err := store.DirectRoomIDsOf(username)
+	if err != nil { writeError(w, http.StatusInternalServerError, "failed to load rooms"); return }
+	ownedRoomIDs = append(ownedRoomIDs, directIDs...)
 	if err := store.DeleteAccount(username, req.Password); err != nil {
 		status := http.StatusBadRequest
 		if err == ErrInvalidCreds { status = http.StatusUnauthorized }
@@ -172,7 +186,7 @@ func handleInvite(w http.ResponseWriter, r *http.Request) {
 	if err := store.Invite(roomID, username, target); err != nil {
 		status := http.StatusBadRequest
 		switch err {
-		case ErrNotOwner:
+		case ErrNotOwner, ErrDirectRoom:
 			status = http.StatusForbidden
 		case ErrRoomNotFound, ErrUserNotFound:
 			status = http.StatusNotFound
@@ -210,12 +224,18 @@ func handleRoomMembers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, RoomMembersResponse{Owner: room.Owner, Members: room.Members, PendingInvites: pending, InCall: callParticipants(roomID)})
 }
 
-// NOTE. handleAcceptInvite handles POST /api/invites/{roomID}/accept
+// NOTE. handleAcceptInvite handles POST /api/invites/{roomID}/accept and
+// POST /api/invites/{roomID}/decline (the inviter isn't told).
 func handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost { writeError(w, http.StatusMethodNotAllowed, "method not allowed"); return }
 	username, ok := authenticate(r)
 	if !ok { writeError(w, http.StatusUnauthorized, "invalid or mission session"); return }
 	path := strings.TrimPrefix(r.URL.Path, "/api/invites/")
+	if roomID := strings.TrimSuffix(path, "/decline"); roomID != "" && roomID != path {
+		if err := store.DeclineInvite(roomID, username); err != nil { writeError(w, http.StatusNotFound, err.Error()); return }
+		writeJSON(w, http.StatusOK, map[string]string{ "status": "ok" })
+		return
+	}
 	roomID := strings.TrimSuffix(path, "/accept")
 	if roomID == "" || roomID == path { writeError(w, http.StatusNotFound, "not found"); return }
 	if err := store.AcceptInvite(roomID, username); err != nil {
