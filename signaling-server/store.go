@@ -47,6 +47,10 @@ type dbRoom struct {
 	Name      string `gorm:"not null"`
 	Owner     string `gorm:"not null"`
 	CreatedAt time.Time
+	// direct messages: a two-person room keyed by the pair (see directs.go);
+	// DirectKey is NULL for normal rooms
+	Direct    bool    `gorm:"not null;default:false"`
+	DirectKey *string `gorm:"column:direct_key"`
 	// Members/Invites aren't populated by any query (members are fetched
 	// separately via membersOf); they exist only so AutoMigrate emits the
 	// room_id foreign key with ON DELETE CASCADE on room_members/invites.
@@ -60,6 +64,7 @@ func (dbRoom) TableName() string { return "rooms" }
 type dbRoomMember struct {
 	RoomID   string `gorm:"primaryKey;column:room_id"`
 	Username string `gorm:"primaryKey"`
+	Hidden   bool   `gorm:"not null;default:false"` // a DM this member closed
 }
 
 func (dbRoomMember) TableName() string { return "room_members" }
@@ -104,13 +109,17 @@ func NewStore(path string, chat *chatCipher) (*Store, error) {
 		if err := gdb.Exec(pragma).Error; err != nil { sqlDB.Close(); return nil, err }
 	}
 	// create table schemas if not exist
-	if err := gdb.AutoMigrate(&dbUser{}, &dbRoom{}, &dbRoomMember{}, &dbInvite{}, &dbMessage{}, &dbMessageImage{}); err != nil {
+	if err := gdb.AutoMigrate(&dbUser{}, &dbRoom{}, &dbRoomMember{}, &dbInvite{}, &dbMessage{}, &dbMessageImage{}, &dbDirectRequest{}); err != nil {
 		sqlDB.Close(); return nil, err
 	}
 	// AutoMigrate can't express a case-insensitive composite unique
 	// constraint, so add it directly (SQLite-specific COLLATE NOCASE).
 	if err := gdb.Exec(
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_rooms_owner_name ON rooms(owner, name COLLATE NOCASE)`,
+	).Error; err != nil { sqlDB.Close(); return nil, err }
+	// at most one DM per pair of users
+	if err := gdb.Exec(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_rooms_direct_key ON rooms(direct_key) WHERE direct_key IS NOT NULL`,
 	).Error; err != nil { sqlDB.Close(); return nil, err }
 	// history pages are read per room, newest first
 	if err := gdb.Exec(
@@ -187,6 +196,9 @@ func (s *Store) DeleteAccount(username string, password string) error {
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil { return ErrInvalidCreds }
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("owner = ?", username).Delete(&dbRoom{}).Error; err != nil { return err }
+		// DMs need both people, so they go too, whoever opened them
+		if err := tx.Where("direct AND id IN (SELECT room_id FROM room_members WHERE username = ?)", username).Delete(&dbRoom{}).Error; err != nil { return err }
+		if err := tx.Where("from_user = ? OR to_user = ?", username, username).Delete(&dbDirectRequest{}).Error; err != nil { return err }
 		if err := tx.Where("username = ?", username).Delete(&dbRoomMember{}).Error; err != nil { return err }
 		if err := tx.Where("username = ?", username).Delete(&dbInvite{}).Error; err != nil { return err }
 		if err := tx.Where("username = ?", username).Delete(&dbUser{}).Error; err != nil { return err }
@@ -204,7 +216,7 @@ func (s *Store) DeleteAccount(username string, password string) error {
 // NOTE. CountRoomsOwnedBy returns how many rooms username currently owns.
 func (s *Store) CountRoomsOwnedBy(username string) (int, error) {
 	var count int64
-	err := s.db.Model(&dbRoom{}).Where("owner = ?", username).Count(&count).Error
+	err := s.db.Model(&dbRoom{}).Where("owner = ? AND NOT direct", username).Count(&count).Error
 	if err != nil { return 0, err }
 	return int(count), nil
 }
@@ -215,7 +227,7 @@ func (s *Store) CreateRoom(name string, owner string) (RoomRecord, error) {
 		// Re-check the count inside the transaction so two concurrent creates
 		// from the same user can't both slip in under the limit.
 		var count int64
-		if err := tx.Model(&dbRoom{}).Where("owner = ?", owner).Count(&count).Error; err != nil {
+		if err := tx.Model(&dbRoom{}).Where("owner = ? AND NOT direct", owner).Count(&count).Error; err != nil {
 			return err
 		}
 		if count >= MaxRoomsPerUser { return ErrRoomLimitReached }
@@ -255,6 +267,7 @@ func (s *Store) DeleteRoom(roomID string, requester string) error {
 		if errors.Is(err, gorm.ErrRecordNotFound) { return ErrRoomNotFound }
 		return err
 	}
+	if room.Direct { return ErrDirectRoom }
 	if room.Owner != requester { return ErrNotOwner }
 	return s.db.Where("id = ?", roomID).Delete(&dbRoom{}).Error
 }
@@ -265,7 +278,7 @@ func (s *Store) RoomsFor(username string) ([]RoomRecord, error) {
 	var rooms []dbRoom
 	err := s.db.
 		Joins("JOIN room_members m ON m.room_id = rooms.id").
-		Where("m.username = ?", username).
+		Where("m.username = ? AND NOT rooms.direct", username).
 		Order("rooms.created_at DESC").
 		Find(&rooms).Error
 	if err != nil { return nil, err }
@@ -396,6 +409,7 @@ func (s *Store) Invite(roomID string, from string, to string) error {
 		if errors.Is(err, gorm.ErrRecordNotFound) { return ErrRoomNotFound }
 		return err
 	}
+	if room.Direct { return ErrDirectRoom }
 	if room.Owner != from { return ErrNotOwner }
 	// check if the invited user exists
 	var userCount int64
@@ -431,4 +445,12 @@ func (s *Store) AcceptInvite(roomID string, username string) error {
 		// add invited user to room members
 		return tx.Create(&dbRoomMember{RoomID: roomID, Username: username}).Error
 	})
+}
+
+// NOTE. DeclineInvite drops username's pending invite to roomID.
+func (s *Store) DeclineInvite(roomID string, username string) error {
+	res := s.db.Where("room_id = ? AND username = ?", roomID, username).Delete(&dbInvite{})
+	if res.Error != nil { return res.Error }
+	if res.RowsAffected == 0 { return ErrNoSuchInvite }
+	return nil
 }
