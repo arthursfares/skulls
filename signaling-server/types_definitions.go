@@ -46,6 +46,12 @@ type RoomSummary struct {
 	Owner 			string 					`json:"owner"`
 }
  
+// DirectSummary is one of the user's direct messages (GET /api/rooms "directs").
+type DirectSummary struct {
+	ID				string					`json:"id" gorm:"column:id"`
+	With			string					`json:"with" gorm:"column:other_user"` // the other person
+}
+
 type InviteSummary struct {
 	RoomID   		string 					`json:"roomId"`
 	RoomName 		string 					`json:"roomName"`
