@@ -52,6 +52,12 @@ type DirectSummary struct {
 	With			string					`json:"with" gorm:"column:other_user"` // the other person
 }
 
+// CallSummary is an express call, opened from a link (POST /api/calls, see calls.go).
+type CallSummary struct {
+	ID				string					`json:"id"`		// also the code in the link
+	Owner			string					`json:"owner"`
+}
+
 type InviteSummary struct {
 	RoomID   		string 					`json:"roomId"`
 	RoomName 		string 					`json:"roomName"`
