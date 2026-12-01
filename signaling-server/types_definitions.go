@@ -62,6 +62,7 @@ type RoomMembersResponse struct {
 
 type Store struct {
 	db				*gorm.DB
+	chat			*chatCipher				// encrypts chat messages at rest
 	sessions 		map[string]string 		// token -> username
 	sessionsMu      sync.Mutex
 }
@@ -82,7 +83,25 @@ type InviteRecord struct {
 	CreatedAt 		time.Time 				`json:"createdAt"`
 }
 
+// ChatMessage is a stored room chat message, as served by
+// /api/rooms/{roomID}/messages and pushed on /api/rooms/{roomID}/events.
+type ChatMessage struct {
+	ID				uint64					`json:"id"`
+	Kind			string					`json:"kind"`				// "chat" | "private" | "image" | "roll" | "undecryptable"
+	Author			string					`json:"author"`
+	To				string					`json:"to,omitempty"`		// recipient, for "private"
+	Time			time.Time				`json:"time"`
+	Text			string					`json:"text,omitempty"`		// message text, or image caption
+	Image			bool					`json:"image,omitempty"`	// fetch from /api/rooms/{roomID}/messages/{id}/image
+	Notation		string					`json:"notation,omitempty"`	// "roll" only, like the three below
+	Results			[]int					`json:"results,omitempty"`
+	Total			*int					`json:"total,omitempty"`
+}
+
+// ipLimiter is a set of rate limiters keyed by client IP (or, for chat, by username).
 type ipLimiter struct {
 	mu				sync.Mutex
 	limiters		map[string]*rate.Limiter
+	every			time.Duration
+	burst			int
 }
