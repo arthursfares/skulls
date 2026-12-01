@@ -186,7 +186,7 @@ func handleInvite(w http.ResponseWriter, r *http.Request) {
 	if err := store.Invite(roomID, username, target); err != nil {
 		status := http.StatusBadRequest
 		switch err {
-		case ErrNotOwner, ErrDirectRoom:
+		case ErrNotOwner, ErrDirectRoom, ErrExpressRoom:
 			status = http.StatusForbidden
 		case ErrRoomNotFound, ErrUserNotFound:
 			status = http.StatusNotFound

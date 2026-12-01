@@ -197,6 +197,7 @@ func main() {
 	if err != nil { log.Fatal("store init error:", err) }
 	log.Println("database:", dbPath)
 	store = s
+	go runExpressReaper()
 
 	http.HandleFunc("/api/register", 	rateLimited(handleRegister))
 	http.HandleFunc("/api/login", 		rateLimited(handleLogin))
@@ -206,6 +207,9 @@ func main() {
 	http.HandleFunc("/api/account", 	handleDeleteAccount)
 	http.HandleFunc("/api/directs", 	handleDirects)
 	http.HandleFunc("/api/directs/", 	handleDirects)
+	http.HandleFunc("/api/calls", 		handleCalls)
+	http.HandleFunc("/api/calls/", 		handleCalls)
+	http.HandleFunc("/api/me", 			handleMe)
 	http.HandleFunc("/ws", 				handleWS)
 	
 	log.Println("signaling server on :8080")
