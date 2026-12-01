@@ -1,17 +1,22 @@
 # signaling-server
 
 WebSocket signaling + REST API server for skulls. Handles account
-registration/login, room and invite management, and relays WebRTC signaling
-(offer/answer/ICE) between connected peers over `/ws`. State is persisted to
-a local SQLite database via GORM.
+registration/login, room and invite management, room chat (stored,
+encrypted at rest), and relays WebRTC signaling (offer/answer/ICE) between
+connected peers over `/ws`. State is persisted to a local SQLite database via
+GORM.
 
 ## Layout
 
 - `signaling_server.go` — entrypoint, WebSocket handler, message relay
 - `http_api.go` — REST endpoints (register, login, rooms, invites, account)
+- `messages_api.go` — room chat endpoints (history, send, images)
+- `messages.go` — chat message storage
+- `chatcrypto.go` — AES-256-GCM encryption of stored messages
+- `events.go` — per-room server-sent event streams (presence, chat)
 - `middleware.go` — per-IP rate limiting on auth endpoints
 - `rooms.go` — in-memory room/peer state
-- `roll.go` — dice-roll notation parsing
+- `roll.go` — dice rolls (shared by `/ws` and the chat API)
 - `synthetic.go` — synthetic ("bot") peer support
 - `store.go` — SQLite-backed persistent store
 - `types_definitions.go` — shared request/response types
@@ -22,6 +27,7 @@ a local SQLite database via GORM.
 ```
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o signaling-server .
 # use GOARCH=arm64 instead if server is ARM
+export CHAT_ENCRYPTION_KEY=$(openssl rand -base64 32)   # keep this somewhere safe
 go run .
 ```
 
@@ -29,6 +35,18 @@ Listens on `:8080` and creates `skulls.db` (WAL mode) in the current
 directory on first run.
 
 ## Configuration
+
+- `CHAT_ENCRYPTION_KEY` (required): 32 random bytes, base64
+  (`openssl rand -base64 32`). Encrypts stored chat messages (text, roll
+  results, images) with AES-256-GCM. The server won't start without it.
+  Messages are unreadable without this key, so back it up separately from
+  the database: it protects the database file and its backups, not a
+  compromised server. Authors, recipients and timestamps are not encrypted.
+
+- `CHAT_ENCRYPTION_OLD_KEYS`: comma-separated previous keys. To rotate, move
+  the current key here and set a new `CHAT_ENCRYPTION_KEY`; new messages use
+  the new key, old ones stay readable. A message whose key is missing comes
+  back as kind `undecryptable`.
 
 - `DB_PATH`: SQLite database file. Defaults to `skulls.db`; a relative path
   resolves against the working directory. SQLite keeps its `-wal` and `-shm`
@@ -75,6 +93,27 @@ to `signaling-server:8080` and everything else to `rtc-client-web:3000`. The
 browser then stays on one origin, so `ALLOWED_ORIGINS` isn't needed.
 Uncomment the service, its `depends_on` entry under `caddy`, and the Caddy
 block.
+
+## Room chat
+
+Chat is stored on the server, so members can read and write it without
+joining the call. The web client uses it; the TUI client keeps its
+peer-to-peer data-channel chat, and the two don't see each other's messages.
+Dice rolls are shared: a roll from either client is saved to chat history and
+broadcast to the call as `roll-result` over `/ws`.
+
+- `GET /api/rooms/{id}/messages?before=<id>&limit=<n>`: history page, oldest
+  first, plus `hasMore`. Private messages appear only for sender and recipient.
+- `POST /api/rooms/{id}/messages`: `{"kind":"chat","text"}`,
+  `{"kind":"private","to","text"}`, `{"kind":"image","image":<base64>,"text"}`
+  (JPEG/PNG/GIF/WebP, up to 4 MiB) or `{"kind":"roll","notation"}`.
+  Rate-limited per user.
+- `GET /api/rooms/{id}/messages/{msgId}/image`: an image message's bytes.
+- `GET /api/rooms/{id}/events?token=…&after=<id>`: server-sent events:
+  `presence` (who's in the call) and `message` (with `id:`, so a
+  reconnecting `EventSource` gets what it missed via `Last-Event-ID`).
+
+Messages are deleted with their room.
 
 ## Data persistence
 
