@@ -1,8 +1,18 @@
-# Sample Caddyfile for the signaling server.
+# Sample Caddyfile for skulls (signaling server + web client).
 #
-# Replace signal.example.com with your real domain. As long as DNS points
-# at this host and ports 80/443 are reachable, Caddy automatically obtains
-# and renews a TLS cert via Let's Encrypt — no extra config needed.
+# Two subdomains, both pointing (DNS A/AAAA records) at this host. Replace
+# them with your real ones. As long as ports 80/443 are reachable, Caddy
+# automatically obtains and renews a TLS cert for each via Let's Encrypt.
+#
+#   signal.example.com -> signaling-server only. This is the
+#                         SIGNALING_SERVER_URL the TUI client uses.
+#   app.example.com    -> the web client. Its /api/* and /ws also go to the
+#                         signaling server, so the browser only ever talks to
+#                         its own origin (no CORS needed on the Go server).
+#
+# /api/* and /ws go straight to the Go server, not through Next, so the
+# signaling server's per-IP rate limiter sees the real client IP through the
+# X-Forwarded-For header that Caddy sets.
 #
 # reverse_proxy also handles the WebSocket upgrade for /ws automatically;
 # Caddy detects the Connection/Upgrade headers itself.
@@ -11,7 +21,24 @@ signal.example.com {
 	reverse_proxy signaling-server:8080
 }
 
-# For local testing without a domain (no TLS), use this instead:
+app.example.com {
+	@signaling path /api/* /ws
+	handle @signaling {
+		reverse_proxy signaling-server:8080
+	}
+	handle {
+		reverse_proxy rtc-client-web:3000
+	}
+}
+
+# For local testing without a domain (no TLS), use this instead. Browsers only
+# allow mic/camera on HTTPS or localhost, so open it as http://localhost.
 # :80 {
-# 	reverse_proxy signaling-server:8080
+# 	@signaling path /api/* /ws
+# 	handle @signaling {
+# 		reverse_proxy signaling-server:8080
+# 	}
+# 	handle {
+# 		reverse_proxy rtc-client-web:3000
+# 	}
 # }
