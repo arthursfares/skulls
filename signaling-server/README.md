@@ -14,6 +14,7 @@ GORM.
 - `messages.go` — chat message storage
 - `chatcrypto.go` — AES-256-GCM encryption of stored messages
 - `events.go` — per-room server-sent event streams (presence, chat)
+- `directs.go`, `directs_api.go` — direct messages (two-person rooms)
 - `middleware.go` — per-IP rate limiting on auth endpoints
 - `rooms.go` — in-memory room/peer state
 - `roll.go` — dice rolls (shared by `/ws` and the chat API)
@@ -114,6 +115,24 @@ broadcast to the call as `roll-result` over `/ws`.
   reconnecting `EventSource` gets what it missed via `Last-Event-ID`).
 
 Messages are deleted with their room.
+
+## Direct messages
+
+A DM is a private room for exactly two users, so chat, history and calls
+work as in any room. It can't take invites or be deleted, and it doesn't count
+toward the 10-rooms-per-user limit. `GET /api/rooms` lists DMs separately
+(`directs`, `directRequests`, `directPending`), so the TUI never sees them.
+
+- `POST /api/directs {username}`: ask for a DM. Returns
+  `{"status":"pending"}`, or `{"status":"open","room":{id,with}}` if the DM
+  already exists (it's reopened) or they had already asked you.
+- `POST /api/directs/accept|decline|cancel {username}`: answer a request, or
+  withdraw your own. Declining doesn't tell the sender.
+- `POST /api/directs/close {roomId}`: hide a DM for yourself only. It comes
+  back when the other person posts in it, or when you message them again.
+
+Deleting an account deletes every DM it was in. Room invites can also be
+declined now: `POST /api/invites/{roomId}/decline`.
 
 ## Data persistence
 
