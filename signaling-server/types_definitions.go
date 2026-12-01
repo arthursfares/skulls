@@ -35,6 +35,7 @@ type PeerInfo struct {
 }
 
 type Room struct {
+	id				string
 	mu				sync.Mutex
 	clients			map[string]*Client
 }
@@ -56,6 +57,7 @@ type RoomMembersResponse struct {
 	Owner          	string   				`json:"owner"`
 	Members        	[]string 				`json:"members"`
 	PendingInvites 	[]string 				`json:"pendingInvites,omitempty"`
+	InCall			[]PeerInfo				`json:"inCall"`				// who's connected to the room's call right now
 }
 
 type Store struct {
