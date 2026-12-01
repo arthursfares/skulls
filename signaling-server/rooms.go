@@ -17,7 +17,7 @@ func getOrCreateRoom(roomID string) *Room {
 	defer rooms.Unlock()
 	r, ok := rooms.registry[roomID]
 	if !ok {
-		r = &Room{clients: make(map[string]*Client)}
+		r = &Room{id: roomID, clients: make(map[string]*Client)}
 		rooms.registry[roomID] = r
 	}
 	return r
@@ -27,19 +27,21 @@ func getOrCreateRoom(roomID string) *Room {
 // already present, so the new arrival knows who to call
 func (room *Room) join(newClient *Client) []PeerInfo {
 	room.mu.Lock()
-	defer room.mu.Unlock()
 	existing := make([]PeerInfo, 0, len(room.clients))
 	for id, c := range room.clients {
 		existing = append(existing, PeerInfo{ID: id, Name: c.name, Synthetic: c.ownerID != ""})
 	}
 	room.clients[newClient.id] = newClient
+	room.mu.Unlock()
+	notifyPresence(room.id)
 	return existing
 }
 
 func (room *Room) leave(clientID string) {
 	room.mu.Lock()
-	defer room.mu.Unlock()
 	delete(room.clients, clientID)
+	room.mu.Unlock()
+	notifyPresence(room.id)
 }
 
 // NOTE. broadcast sends msg to every room member except exclude. A synthetic
@@ -96,6 +98,20 @@ func lookupRoom(roomID string) (*Room, bool) {
 	defer rooms.Unlock()
 	r, ok := rooms.registry[roomID]
 	return r, ok
+}
+
+// NOTE. callParticipants lists who's currently connected to roomID's call,
+// so members who haven't joined can still see who's in it.
+func callParticipants(roomID string) []PeerInfo {
+	out := []PeerInfo{}
+	room, ok := lookupRoom(roomID)
+	if !ok { return out }
+	room.mu.Lock()
+	defer room.mu.Unlock()
+	for id, c := range room.clients {
+		out = append(out, PeerInfo{ID: id, Name: c.name, Synthetic: c.ownerID != ""})
+	}
+	return out
 }
 
 func deleteRoomIfEmpty(roomID string, room *Room) {
