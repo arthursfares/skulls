@@ -172,26 +172,13 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 		case "roll-request":
 			var payload struct{ Notation string `json:"notation"` }
 			json.Unmarshal(msg.Data, &payload)
-			count, sides, modifier, err := parseDiceNotation(payload.Notation)
-			if err != nil {
+			if _, _, err := performRoll(roomID, client.name, payload.Notation); err != nil {
 				client.sendQueue <- SignalMessage{
 					Type:	"error",
 					From:	"server",
 					Data:	mustJSON(map[string]string{"reason": "bad roll: " + err.Error()}),
 				}
-				continue
 			}
-			results := rollDice(count, sides)
-			room.broadcast("", SignalMessage{
-				Type: "roll-result",
-				From: "server",
-				Data: mustJSON(map[string]any{
-					"roller":   client.name,
-					"notation": payload.Notation,
-					"results":  results,
-					"total":    sumInts(results) + modifier,
-				}),
-			})
 		default:
 			log.Println("unknown message type:", msg.Type)
 		}
@@ -203,7 +190,10 @@ func main() {
 	// DB_PATH: SQLite file to use; relative paths resolve against the working dir
 	dbPath := os.Getenv("DB_PATH")
 	if dbPath == "" { dbPath = "skulls.db" }
-	s, err := NewStore(dbPath)
+	// CHAT_ENCRYPTION_KEY (required): encrypts stored chat messages, see chatcrypto.go
+	chat, err := loadChatCipher()
+	if err != nil { log.Fatal("chat encryption: ", err) }
+	s, err := NewStore(dbPath, chat)
 	if err != nil { log.Fatal("store init error:", err) }
 	log.Println("database:", dbPath)
 	store = s
