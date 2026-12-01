@@ -10,6 +10,12 @@ services:
       # browser origins allowed to call the API cross-origin (comma-separated),
       # e.g. the web client's Vercel URL
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      # required: encrypts stored chat messages (openssl rand -base64 32).
+      # Keep it out of the data volume, and don't lose it: messages sealed
+      # with a lost key can't be read again.
+      CHAT_ENCRYPTION_KEY: ${CHAT_ENCRYPTION_KEY:?set CHAT_ENCRYPTION_KEY (openssl rand -base64 32)}
+      # previous keys, comma-separated, after a rotation
+      CHAT_ENCRYPTION_OLD_KEYS: ${CHAT_ENCRYPTION_OLD_KEYS:-}
     expose:
       - "8080"
     networks:
