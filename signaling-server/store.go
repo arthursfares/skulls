@@ -52,6 +52,7 @@ type dbRoom struct {
 	// room_id foreign key with ON DELETE CASCADE on room_members/invites.
 	Members []dbRoomMember `gorm:"foreignKey:RoomID;references:ID;constraint:OnDelete:CASCADE"`
 	Invites []dbInvite     `gorm:"foreignKey:RoomID;references:ID;constraint:OnDelete:CASCADE"`
+	Messages []dbMessage   `gorm:"foreignKey:RoomID;references:ID;constraint:OnDelete:CASCADE"`
 }
 
 func (dbRoom) TableName() string { return "rooms" }
@@ -84,8 +85,9 @@ func isUniqueConstraintErr(err error) bool {
 
 
 // NOTE. NewStore opens (creating if necessary) a SQLite database at path
-// and ensures the schema exists. Sessions remain in-memory only.
-func NewStore(path string) (*Store, error) {
+// and ensures the schema exists. Sessions remain in-memory only. chat
+// encrypts stored messages.
+func NewStore(path string, chat *chatCipher) (*Store, error) {
 	gdb, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
 	if err != nil { return nil, err }
 	sqlDB, err := gdb.DB()
@@ -102,7 +104,7 @@ func NewStore(path string) (*Store, error) {
 		if err := gdb.Exec(pragma).Error; err != nil { sqlDB.Close(); return nil, err }
 	}
 	// create table schemas if not exist
-	if err := gdb.AutoMigrate(&dbUser{}, &dbRoom{}, &dbRoomMember{}, &dbInvite{}); err != nil {
+	if err := gdb.AutoMigrate(&dbUser{}, &dbRoom{}, &dbRoomMember{}, &dbInvite{}, &dbMessage{}, &dbMessageImage{}); err != nil {
 		sqlDB.Close(); return nil, err
 	}
 	// AutoMigrate can't express a case-insensitive composite unique
@@ -110,9 +112,14 @@ func NewStore(path string) (*Store, error) {
 	if err := gdb.Exec(
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_rooms_owner_name ON rooms(owner, name COLLATE NOCASE)`,
 	).Error; err != nil { sqlDB.Close(); return nil, err }
+	// history pages are read per room, newest first
+	if err := gdb.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_messages_room_id ON messages(room_id, id)`,
+	).Error; err != nil { sqlDB.Close(); return nil, err }
 	// return Store
 	return &Store{
 		db:			gdb,
+		chat:		chat,
 		sessions: 	make(map[string]string),
 	}, nil
 }
