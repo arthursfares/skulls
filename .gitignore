@@ -3,3 +3,4 @@ dist/
 *.tape
 
 rtc-client-web/
+player-helper/
