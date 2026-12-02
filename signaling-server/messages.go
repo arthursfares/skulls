@@ -27,7 +27,7 @@ const (
 
 var ErrMessageNotFound = errors.New("message not found")
 
-// dbMessage is one chat line. Kind is "chat", "private", "image" or "roll".
+// dbMessage is one chat line. Kind is "chat", "private", "image", "gif" or "roll".
 type dbMessage struct {
 	ID         uint64 `gorm:"primaryKey;autoIncrement"`
 	RoomID     string `gorm:"not null;column:room_id"`
@@ -41,6 +41,8 @@ type dbMessage struct {
 	CreatedAt  time.Time
 	// only so AutoMigrate emits message_images.message_id ON DELETE CASCADE
 	Image *dbMessageImage `gorm:"foreignKey:MessageID;references:ID;constraint:OnDelete:CASCADE"`
+	// same, for message_reactions.message_id
+	Reactions []dbReaction `gorm:"foreignKey:MessageID;references:ID;constraint:OnDelete:CASCADE"`
 }
 
 func (dbMessage) TableName() string { return "messages" }
@@ -60,6 +62,7 @@ func (dbMessageImage) TableName() string { return "message_images" }
 // messagePayload is the encrypted part of a message.
 type messagePayload struct {
 	Text     string `json:"text,omitempty"` // chat/private text, or image caption
+	Gif      *GifMedia `json:"gif,omitempty"`
 	Notation string `json:"notation,omitempty"`
 	Results  []int  `json:"results,omitempty"`
 	Total    int    `json:"total"`
@@ -142,6 +145,7 @@ func (s *Store) MessagesBefore(roomID, viewer string, before uint64, limit int) 
 	if hasMore { rows = rows[:limit] }
 	out := make([]ChatMessage, len(rows))
 	for i, row := range rows { out[len(rows)-1-i] = s.decrypt(row) }
+	if err := s.attachReactions(out); err != nil { return nil, false, err }
 	return out, hasMore, nil
 }
 
@@ -152,6 +156,7 @@ func (s *Store) MessagesAfter(roomID, viewer string, after uint64, limit int) ([
 	if err := q.Order("id ASC").Limit(limit).Find(&rows).Error; err != nil { return nil, err }
 	out := make([]ChatMessage, len(rows))
 	for i, row := range rows { out[i] = s.decrypt(row) }
+	if err := s.attachReactions(out); err != nil { return nil, err }
 	return out, nil
 }
 
@@ -205,6 +210,7 @@ func toChatMessage(row dbMessage, p messagePayload) ChatMessage {
 		Time:   row.CreatedAt,
 		Text:   p.Text,
 		Image:  row.HasImage,
+		Gif:    p.Gif,
 	}
 	if row.Kind == "roll" {
 		total := p.Total

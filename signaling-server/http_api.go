@@ -2,8 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"strings"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -27,6 +31,9 @@ func authenticate(r *http.Request) (string, bool) {
 	return store.LookupSession(token)
 }
 
+// the one reply to any refused registration (name taken, or not allowed)
+const errRegisterRefused = "couldn't create that account"
+
 func handleRegister(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost { writeError(w, http.StatusMethodNotAllowed, "method not allowed"); return }
 	var req struct{ 
@@ -37,8 +44,16 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	if err != nil { writeError(w, http.StatusBadRequest, "invalid request body"); return }
 	req.Username = strings.TrimSpace(req.Username)
 	if req.Username == "" || req.Password == "" { writeError(w, http.StatusBadRequest, "username and password are required"); return }
+	// Every refusal gets the same reply, after the same bcrypt work, so neither
+	// the message nor the timing tells a taken name from one that isn't allowed.
+	if !userAllowed(req.Username) {
+		_, _ = bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+		writeError(w, http.StatusBadRequest, errRegisterRefused)
+		return
+	}
 	err = store.Register(req.Username, req.Password)
-	if err != nil { writeError(w, http.StatusConflict, err.Error()); return }
+	if errors.Is(err, ErrUserExists) { writeError(w, http.StatusBadRequest, errRegisterRefused); return }
+	if err != nil { log.Println("register:", err); writeError(w, http.StatusInternalServerError, "internal error"); return }
 	writeJSON(w, http.StatusCreated, map[string]string{ "status": "ok" })
 }
 
@@ -51,8 +66,15 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 	err := json.NewDecoder(r.Body).Decode(&req)
 	if err != nil { writeError(w, http.StatusBadRequest, "invalid request body"); return }
 	username := strings.TrimSpace(req.Username)
+	// unknown name, wrong password or not on the allowlist: one reply, same timing
+	if !userAllowed(username) {
+		BurnPasswordCheck(req.Password)
+		writeError(w, http.StatusUnauthorized, ErrInvalidCreds.Error())
+		return
+	}
 	token, err := store.Login(username, req.Password)
-	if err != nil { writeError(w, http.StatusUnauthorized, err.Error()); return }
+	if errors.Is(err, ErrInvalidCreds) { writeError(w, http.StatusUnauthorized, ErrInvalidCreds.Error()); return }
+	if err != nil { log.Println("login:", err); writeError(w, http.StatusInternalServerError, "internal error"); return }
 	writeJSON(w, http.StatusOK, map[string]string{ "token": token, "username": username })
 }
 
@@ -108,7 +130,7 @@ func handleRooms(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleRoomsSubroutes(w http.ResponseWriter, r *http.Request) {
-	// /api/rooms/{roomID}/messages[/{id}/image] and /api/rooms/{roomID}/events
+	// /api/rooms/{roomID}/messages[/{id}/image|reactions] and /api/rooms/{roomID}/events
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/rooms/"), "/")
 	if len(parts) >= 2 && parts[0] != "" {
 		switch {
@@ -116,6 +138,8 @@ func handleRoomsSubroutes(w http.ResponseWriter, r *http.Request) {
 			handleMessages(w, r, parts[0]); return
 		case len(parts) == 4 && parts[1] == "messages" && parts[3] == "image":
 			handleMessageImage(w, r, parts[0], parts[2]); return
+		case len(parts) == 4 && parts[1] == "messages" && parts[3] == "reactions":
+			handleReactions(w, r, parts[0], parts[2]); return
 		case len(parts) == 2 && parts[1] == "events":
 			handleEvents(w, r); return
 		}

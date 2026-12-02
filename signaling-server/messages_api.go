@@ -28,6 +28,7 @@ const maxMessageBody = MaxImageBytes*4/3 + 64<<10
 //	{"kind":"chat",    "text":"..."}
 //	{"kind":"private", "to":"<username>", "text":"..."}
 //	{"kind":"image",   "image":"<base64 JPEG/PNG/GIF/WebP>", "text":"<optional caption>"}
+//	{"kind":"gif",     "gif":{"url":"https://static.klipy.com/...","width":220,"height":180}}
 //	{"kind":"roll",    "notation":"3d6+2"}
 func handleMessages(w http.ResponseWriter, r *http.Request, roomID string) {
 	username, ok := authenticate(r)
@@ -54,6 +55,7 @@ func handleMessages(w http.ResponseWriter, r *http.Request, roomID string) {
 			Text     string
 			To       string
 			Image    string
+			Gif      GifMedia
 			Notation string
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -89,6 +91,12 @@ func handleMessages(w http.ResponseWriter, r *http.Request, roomID string) {
 			mime := sniffImage(data)
 			if mime == "" { writeError(w, http.StatusBadRequest, "only JPEG, PNG, GIF and WebP images are accepted"); return }
 			msg, err = postMessage(roomID, username, "image", "", messagePayload{Text: text}, data, mime)
+
+		case "gif":
+			g := req.Gif
+			if !isGifURL(g.URL) || len(g.URL) > 1024 { writeError(w, http.StatusBadRequest, "not a KLIPY GIF link"); return }
+			if g.Width < 1 || g.Height < 1 || g.Width > 4096 || g.Height > 4096 { writeError(w, http.StatusBadRequest, "bad GIF size"); return }
+			msg, err = postMessage(roomID, username, "gif", "", messagePayload{Gif: &GifMedia{g.URL, g.Width, g.Height}}, nil, "")
 
 		case "roll":
 			var saved bool

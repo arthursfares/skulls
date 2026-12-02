@@ -99,15 +99,17 @@ type InviteRecord struct {
 // /api/rooms/{roomID}/messages and pushed on /api/rooms/{roomID}/events.
 type ChatMessage struct {
 	ID				uint64					`json:"id"`
-	Kind			string					`json:"kind"`				// "chat" | "private" | "image" | "roll" | "undecryptable"
+	Kind			string					`json:"kind"`				// "chat" | "private" | "image" | "gif" | "roll" | "undecryptable"
 	Author			string					`json:"author"`
 	To				string					`json:"to,omitempty"`		// recipient, for "private"
 	Time			time.Time				`json:"time"`
 	Text			string					`json:"text,omitempty"`		// message text, or image caption
 	Image			bool					`json:"image,omitempty"`	// fetch from /api/rooms/{roomID}/messages/{id}/image
+	Gif				*GifMedia				`json:"gif,omitempty"`		// "gif": a link to KLIPY's CDN
 	Notation		string					`json:"notation,omitempty"`	// "roll" only, like the three below
 	Results			[]int					`json:"results,omitempty"`
 	Total			*int					`json:"total,omitempty"`
+	Reactions		[]Reaction				`json:"reactions,omitempty"`	// emoji reactions, in the order first used
 }
 
 // ipLimiter is a set of rate limiters keyed by client IP (or, for chat, by username).

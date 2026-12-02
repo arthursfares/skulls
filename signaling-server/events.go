@@ -13,7 +13,8 @@ import (
 // Room event streams (server-sent events) for room members, in the call or not:
 //
 //   - GET /api/rooms/{roomID}/events?token=...[&after=<message id>]
-//     "presence" events (who's in the call), "message" events (room chat) and
+//     "presence" events (who's in the call), "message" events (room chat),
+//     "reaction" events (a message's emoji reactions changed: the full list) and
 //     "ended" (the room was deleted: the stream closes, and reconnecting fails).
 //   - GET /api/rooms/{roomID}/presence?token=...
 //     the older presence-only stream: unnamed events, each the JSON []PeerInfo.
@@ -25,6 +26,7 @@ type roomSub struct {
 	username string
 	poke     chan struct{}    // presence changed; pokes coalesce
 	msgs     chan ChatMessage // new messages, in id order
+	reacts   chan ReactionEvent // reaction changes, in order
 	lagged   chan struct{}    // closed if msgs overflowed: the stream ends and the client catches up on reconnect
 	lagOnce  sync.Once
 	ended    chan struct{}    // closed when the room is deleted
@@ -41,6 +43,7 @@ func subscribeRoom(roomID, username string) *roomSub {
 		username: username,
 		poke:     make(chan struct{}, 1),
 		msgs:     make(chan ChatMessage, 64),
+		reacts:   make(chan ReactionEvent, 64),
 		lagged:   make(chan struct{}),
 		ended:    make(chan struct{}),
 	}
@@ -90,6 +93,22 @@ func publishMessage(roomID string, msg ChatMessage) {
 		if msg.Kind == "private" && sub.username != msg.Author && sub.username != msg.To { continue }
 		select {
 		case sub.msgs <- msg:
+		default:
+			sub.lagOnce.Do(func() { close(sub.lagged) })
+		}
+	}
+}
+
+// NOTE. publishReaction pushes a message's new reaction list to every
+// watcher of roomID allowed to see the message, cut off like publishMessage
+// when too far behind.
+func publishReaction(roomID string, msg dbMessage, ev ReactionEvent) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	for sub := range hub.subs[roomID] {
+		if msg.Kind == "private" && sub.username != msg.Author && sub.username != msg.Recipient { continue }
+		select {
+		case sub.reacts <- ev:
 		default:
 			sub.lagOnce.Do(func() { close(sub.lagged) })
 		}
@@ -178,6 +197,10 @@ func handleEvents(w http.ResponseWriter, r *http.Request) {
 			if !sendPresence() { return }
 		case m := <-sub.msgs:
 			if !sendMessage(m) { return }
+		case ev := <-sub.reacts:
+			// no id: Last-Event-ID keeps tracking messages only
+			b, _ := json.Marshal(ev)
+			if !write("event: reaction\ndata: %s\n\n", b) { return }
 		case <-ping.C:
 			if !write(": ping\n\n") { return }
 		}
@@ -210,6 +233,7 @@ func handlePresence(w http.ResponseWriter, r *http.Request) {
 		case <-sub.poke:
 			if !send() { return }
 		case <-sub.msgs: // presence only: discard
+		case <-sub.reacts:
 		case <-ping.C:
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil { return }
 			flusher.Flush()

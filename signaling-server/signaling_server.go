@@ -196,6 +196,7 @@ func main() {
 	s, err := NewStore(dbPath, chat)
 	if err != nil { log.Fatal("store init error:", err) }
 	log.Println("database:", dbPath)
+	logAllowedUsers()
 	store = s
 	go runExpressReaper()
 
@@ -210,6 +211,7 @@ func main() {
 	http.HandleFunc("/api/calls", 		handleCalls)
 	http.HandleFunc("/api/calls/", 		handleCalls)
 	http.HandleFunc("/api/me", 			handleMe)
+	http.HandleFunc("/api/gifs", 		handleGifs)
 	http.HandleFunc("/ws", 				handleWS)
 	
 	log.Println("signaling server on :8080")

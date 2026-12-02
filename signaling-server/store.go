@@ -111,7 +111,7 @@ func NewStore(path string, chat *chatCipher) (*Store, error) {
 		if err := gdb.Exec(pragma).Error; err != nil { sqlDB.Close(); return nil, err }
 	}
 	// create table schemas if not exist
-	if err := gdb.AutoMigrate(&dbUser{}, &dbRoom{}, &dbRoomMember{}, &dbInvite{}, &dbMessage{}, &dbMessageImage{}, &dbDirectRequest{}); err != nil {
+	if err := gdb.AutoMigrate(&dbUser{}, &dbRoom{}, &dbRoomMember{}, &dbInvite{}, &dbMessage{}, &dbMessageImage{}, &dbReaction{}, &dbDirectRequest{}); err != nil {
 		sqlDB.Close(); return nil, err
 	}
 	// AutoMigrate can't express a case-insensitive composite unique
@@ -157,11 +157,25 @@ func (s *Store) Register(username string, password string) error {
 	return nil
 }
 
+// dummyHash is checked against when there's no such user, so a login for an
+// unknown name costs the same bcrypt time as a wrong password: response
+// timing must not reveal which usernames exist.
+var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("no such user"), bcrypt.DefaultCost)
+
+// NOTE. BurnPasswordCheck spends the time of a failed login without one, for
+// refusals that happen before the database is consulted (see allowlist.go).
+func BurnPasswordCheck(password string) {
+	_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+}
+
 func (s *Store) Login(username string, password string) (string, error) {
 	var user dbUser
 	err := s.db.Where("username = ?", username).First(&user).Error
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) { return "", ErrInvalidCreds }
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			BurnPasswordCheck(password)
+			return "", ErrInvalidCreds
+		}
 		return "", err
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
@@ -203,6 +217,7 @@ func (s *Store) DeleteAccount(username string, password string) error {
 		if err := tx.Where("from_user = ? OR to_user = ?", username, username).Delete(&dbDirectRequest{}).Error; err != nil { return err }
 		if err := tx.Where("username = ?", username).Delete(&dbRoomMember{}).Error; err != nil { return err }
 		if err := tx.Where("username = ?", username).Delete(&dbInvite{}).Error; err != nil { return err }
+		if err := tx.Where("username = ?", username).Delete(&dbReaction{}).Error; err != nil { return err }
 		if err := tx.Where("username = ?", username).Delete(&dbUser{}).Error; err != nil { return err }
 		return nil
 	})
