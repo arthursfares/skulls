@@ -10,16 +10,16 @@ A terminal-based voice/text chat app. Rooms are hosted by a signaling server, wh
 ## Components
 
 - [`rtc-client/`](rtc-client/) — the TUI client (Bubble Tea + Lipgloss + WebRTC via pion, malgo for audio I/O, opus for encoding)
-- [`signaling-server/`](signaling-server/) — WebSocket signaling + REST API server, with the additions the web client relies on (stored room chat, direct messages, CORS)
-- [`signaling-server-lite/`](signaling-server-lite/) — the original TUI-only signaling server, a drop-in alternative for those who only use the terminal client; run it instead of `signaling-server/`, not alongside it
+- [`signaling-server-web/`](signaling-server-web/) — WebSocket signaling + REST API server, with the additions the web client relies on (stored room chat, direct messages, CORS)
+- [`signaling-server-tui/`](signaling-server-tui/) — the original TUI-only signaling server, a drop-in alternative for those who only use the terminal client
 
 See each directory's README for setup and usage.
 
 ## Updates
 
-### signaling-server-lite
+### signaling-server-tui
 
-The signaling server has grown to support the web client (stored chat, direct messages). The previous TUI-only version is kept in [`signaling-server-lite/`](signaling-server-lite/) for anyone who wants the simpler setup. New features land in [`signaling-server/`](signaling-server/).
+The signaling server has grown to support the web client (stored chat, direct messages). The previous TUI-only version is kept in [`signaling-server-tui/`](signaling-server-tui/) for anyone who wants the simpler setup. New features land in [`signaling-server-web/`](signaling-server-web/).
 
 ### Image sharing in chat
 
