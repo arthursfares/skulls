@@ -1,4 +1,4 @@
-# signaling-server-lite
+# signaling-server-tui
 
 WebSocket signaling + REST API server for skulls. Handles account
 registration/login, room and invite management, and relays WebRTC signaling
@@ -9,11 +9,11 @@ This is the original, TUI-only signaling server, frozen as it was before the
 web client work. It serves everything the TUI client ([`rtc-client/`](../rtc-client/))
 needs and nothing else: no stored room chat, direct messages or CORS,
 and no `CHAT_ENCRYPTION_KEY` to manage. If you also want the web client
-([`rtc-client-web/`](../rtc-client-web/)), use [`signaling-server/`](../signaling-server/)
+([`rtc-client-web/`](../rtc-client-web/)), use [`signaling-server-web/`](../signaling-server-web/)
 instead.
 
 It's a drop-in alternative: the binary, Docker service, container paths and
-volume keep the same names as `signaling-server/`, so run one or the other,
+volume keep the same names as `signaling-server-web/`, so run one or the other,
 not both.
 
 ## Layout

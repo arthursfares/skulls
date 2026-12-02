@@ -1,4 +1,4 @@
-# signaling-server
+# signaling-server-web
 
 WebSocket signaling + REST API server for skulls. Handles account
 registration/login, room and invite management, room chat (stored,
@@ -12,11 +12,14 @@ GORM.
 - `http_api.go` — REST endpoints (register, login, rooms, invites, account)
 - `messages_api.go` — room chat endpoints (history, send, images)
 - `messages.go` — chat message storage
+- `reactions.go` — emoji reactions on chat messages
+- `gifs.go` — GIF search (proxied to KLIPY)
 - `chatcrypto.go` — AES-256-GCM encryption of stored messages
 - `events.go` — per-room server-sent event streams (presence, chat)
 - `calls.go` — express calls opened from a link, and ending them once empty
 - `directs.go`, `directs_api.go` — direct messages (two-person rooms)
 - `middleware.go` — per-IP rate limiting on auth endpoints
+- `allowlist.go` — optional list of usernames allowed to register and log in
 - `rooms.go` — in-memory room/peer state
 - `roll.go` — dice rolls (shared by `/ws` and the chat API)
 - `synthetic.go` — synthetic ("bot") peer support
@@ -49,6 +52,16 @@ directory on first run.
   the current key here and set a new `CHAT_ENCRYPTION_KEY`; new messages use
   the new key, old ones stay readable. A message whose key is missing comes
   back as kind `undecryptable`.
+
+- `ALLOWED_USERS`: comma-separated usernames allowed to register and log in
+  (e.g. `alice,bob,carol`), like an OAuth app in testing mode; anyone else
+  gets 403. Matching ignores case. Unset or empty: anyone can. Read at
+  startup, so a change needs a restart, which also logs everyone out
+  (sessions are in memory): someone taken off the list can't keep a session.
+
+- `KLIPY_API_KEY`: API key for GIF search, from KLIPY's partner panel
+  (https://partner.klipy.com/api-keys). Without it, `GET /api/gifs` answers
+  503 and the web client's GIF tab says GIF search isn't set up.
 
 - `DB_PATH`: SQLite database file. Defaults to `skulls.db`; a relative path
   resolves against the working directory. SQLite keeps its `-wal` and `-shm`
@@ -111,11 +124,25 @@ broadcast to the call as `roll-result` over `/ws`.
   (JPEG/PNG/GIF/WebP, up to 4 MiB) or `{"kind":"roll","notation"}`.
   Rate-limited per user.
 - `GET /api/rooms/{id}/messages/{msgId}/image`: an image message's bytes.
+- `{"kind":"gif","gif":{"url","width","height"}}` posts a GIF. It's stored as a
+  link only (it must point at KLIPY's CDN), and viewers load it from there.
+- `GET /api/gifs?q=<search>&page=<n>`: GIF search through KLIPY (trending
+  without `q`), `{"gifs":[{"id","title","preview","send"}],"hasNext"}`, each
+  of `preview`/`send` being `{"url","width","height"}`. The API key stays on
+  the server; KLIPY gets an opaque per-user id, never the username.
+- `POST /api/rooms/{id}/messages/{msgId}/reactions`: `{"emoji":"👍","on":true}`
+  adds your reaction, `"on":false` removes it. Answers with the message's
+  reactions, `{"messageId","reactions":[{"emoji","users"}]}`. At most 20
+  different emoji per message. Rate-limited with sending.
 - `GET /api/rooms/{id}/events?token=…&after=<id>`: server-sent events:
-  `presence` (who's in the call) and `message` (with `id:`, so a
-  reconnecting `EventSource` gets what it missed via `Last-Event-ID`).
+  `presence` (who's in the call), `message` (with `id:`, so a
+  reconnecting `EventSource` gets what it missed via `Last-Event-ID`) and
+  `reaction` (a message's full reaction list after a change; these aren't
+  replayed, so clients re-read recent history after reconnecting).
 
-Messages are deleted with their room.
+History messages carry their `reactions`. Reactions are stored in plaintext,
+unlike message bodies. Messages are deleted with their room, and reactions
+with their message.
 
 ## Calls from a link
 
