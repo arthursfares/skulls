@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"sync"
 	"time"
 )
@@ -45,23 +44,20 @@ func (room *Room) leave(clientID string) {
 }
 
 // NOTE. broadcast sends msg to every room member except exclude. A synthetic
-// client's sendQueue is the same channel object as its owner's real one, so
-// it's deduplicated here by channel identity - otherwise the owner of an
+// client's outbox is the same object as its owner's real one, so
+// it's deduplicated here by identity - otherwise the owner of an
 // active synthetic would get every broadcast delivered twice (once for
-// their real Client entry, once for the synthetic's).
+// their real Client entry, once for the synthetic's). A push never blocks
+// (see outbox.go).
 func (room *Room) broadcast(exclude string, msg SignalMessage) {
 	room.mu.Lock()
 	defer room.mu.Unlock()
-	sent := make(map[chan SignalMessage]bool, len(room.clients))
+	sent := make(map[*outbox]bool, len(room.clients))
 	for id, client := range room.clients {
 		if id == exclude { continue }
-		if sent[client.sendQueue] { continue }
-		sent[client.sendQueue] = true
-		select {
-		case client.sendQueue <- msg:
-		default:
-			log.Println("dropping room broadcast: slow client", id)
-		}
+		if sent[client.out] { continue }
+		sent[client.out] = true
+		client.out.push(msg)
 	}
 }
 
@@ -73,15 +69,11 @@ func notifyRoomDeleted(roomID string) {
 	room, ok := lookupRoom(roomID)
 	if !ok { return }
 	room.mu.Lock()
-	sent := make(map[chan SignalMessage]bool, len(room.clients))
-	for id, c := range room.clients {
-		if sent[c.sendQueue] { continue }
-		sent[c.sendQueue] = true
-		select {
-		case c.sendQueue <- SignalMessage{Type: "room-deleted", From: "server"}:
-		default:
-			log.Println("dropping room-deleted notice: slow client", id)
-		}
+	sent := make(map[*outbox]bool, len(room.clients))
+	for _, c := range room.clients {
+		if sent[c.out] { continue }
+		sent[c.out] = true
+		c.out.push(SignalMessage{Type: "room-deleted", From: "server"})
 	}
 	room.mu.Unlock()
 	go func(r *Room) {

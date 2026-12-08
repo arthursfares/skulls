@@ -17,10 +17,13 @@ GORM.
 - `chatcrypto.go` — AES-256-GCM encryption of stored messages
 - `events.go` — per-room server-sent event streams (presence, chat)
 - `calls.go` — express calls opened from a link, and ending them once empty
+- `sfu.go` — selective forwarding unit (pion) for express calls, when turned on
 - `directs.go`, `directs_api.go` — direct messages (two-person rooms)
 - `middleware.go` — per-IP rate limiting on auth endpoints
 - `allowlist.go` — optional list of usernames allowed to register and log in
 - `rooms.go` — in-memory room/peer state
+- `outbox.go` — each socket's outgoing queue (never blocks; keepalive pings)
+- `turn.go` — ICE servers for clients, with short-lived TURN credentials
 - `roll.go` — dice rolls (shared by `/ws` and the chat API)
 - `synthetic.go` — synthetic ("bot") peer support
 - `store.go` — SQLite-backed persistent store
@@ -77,6 +80,31 @@ directory on first run.
 ALLOWED_ORIGINS=https://your-app.another-host-service.app ./signaling-server
 ```
 
+- `SFU_UDP_PORT`: turns on the SFU for express calls (see [SFU](#sfu)); all
+  call media goes through this one UDP port, e.g. `50000`. Unset: calls stay
+  a peer-to-peer mesh.
+
+- `SFU_PUBLIC_IP`: the address clients reach `SFU_UDP_PORT` on, when it isn't
+  one of the server's own interface addresses (behind NAT, or in a container).
+  It replaces them in the SFU's ICE candidates.
+
+- `TURN_URLS`, `TURN_SECRET`: a TURN relay for clients whose network blocks
+  UDP or direct connections. `TURN_URLS` is comma-separated (e.g.
+  `turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp`),
+  `TURN_SECRET` is the relay's shared secret (coturn's `static-auth-secret`).
+  Each client gets credentials valid for 12 hours in its `welcome` message
+  (`iceServers`), so the secret never leaves the server. Unset: STUN only.
+  `STUN_URLS` overrides the default STUN server.
+
+## Signaling socket
+
+Every message to a client goes through its outbox (`outbox.go`): a send
+never blocks the sender, and a send to someone who just left is ignored. If
+a client's queue fills up (256 messages), its connection is closed rather
+than silently losing an offer or ICE candidate; the client reconnects. The
+server pings every 25 seconds and drops a socket that's been silent for 60,
+so a vanished client leaves the call instead of lingering in it.
+
 ## Running with Docker Compose
 
 Brings up the signaling server behind Caddy, which terminates TLS
@@ -94,6 +122,17 @@ Services:
 
 - `signaling-server`: the Go binary, internal network only, not published to the host
 - `caddy`: reverse proxy, listens on `80`/`443`
+
+The SFU is on by default here: set `SFU_PUBLIC_IP` (the host's public IP) in
+`.env`, and open UDP port 50000 (or your `SFU_UDP_PORT`) in the host's
+firewall. Compose publishes it straight from the container: media doesn't go
+through Caddy. Set `SFU_UDP_PORT=` (empty) to go back to the mesh.
+
+To add the TURN relay, set `TURN_SECRET` (`openssl rand -hex 32`) and
+`TURN_URLS` (e.g. `turn:<host>:3478?transport=udp,turn:<host>:3478?transport=tcp`)
+in `.env`, open 3478/udp, 3478/tcp and 49160-49200/udp, and start with
+`docker compose --profile turn up -d`. coturn runs on the host network; it
+refuses to relay to private address ranges.
 
 Caddy waits for `signaling-server` to report healthy (its Docker
 `HEALTHCHECK` probes `8080`) before it starts routing traffic.
@@ -161,6 +200,31 @@ them.
 
 A call is deleted, with its members and chat, once nobody has had it open (in
 the call or on its event stream) for 60 seconds. Calls can't take invites.
+
+## SFU
+
+With `SFU_UDP_PORT` set, express calls don't use a mesh. Each participant
+keeps one WebRTC connection, to the server, uploads each stream once, and the
+server forwards it to everyone else. In a mesh, each participant uploads (and
+encodes) a copy for every other one: with 6 people, a screen share goes up 5
+times. The TUI's rooms aren't affected; they stay a mesh.
+
+- The `welcome` message says `"mode": "sfu"` (or `"mesh"`).
+- The server's peer id is `sfu`. It always makes the offer, with a `slots`
+  field mapping each of the client's sources (`mic`, `media`, `camera`,
+  `screen`) to the mid of the m-line to send it on. The client answers and
+  sends its ICE candidates `to: "sfu"`.
+- Forwarded media arrives on streams with the id `<peerId>_<slot>`.
+- Without a data channel between peers, call state and music player messages
+  go over the socket as `peer-data`: `to` one peer, or to the whole room when
+  it's empty.
+- A client whose connection to the SFU failed sends `sfu-reset`, and gets a
+  fresh connection and offer.
+
+Only Opus and VP8 are offered. There's no simulcast or bandwidth estimation:
+each source has a fixed bitrate cap set by the client, and the server's
+upload grows with participants × streams. For 6 people with every camera on
+(~1 Mbps each), that's about 30 Mbps out.
 
 ## Direct messages
 

@@ -44,15 +44,15 @@ func syntheticsOwnedBy(ownerID string) []string {
 	return out
 }
 
-// NOTE. spawnSynthetic registers a new synthetic Client whose sendQueue is
-// aliased to owner's real queue - so anything routed "to" it is delivered
+// NOTE. spawnSynthetic registers a new synthetic Client that shares owner's
+// outbox - so anything routed "to" it is delivered
 // over the owner's actual websocket.
 func spawnSynthetic(owner *Client, room *Room, name string) (*Client, []PeerInfo) {
 	synth := &Client{
 		id:        uuid.NewString(),
 		name:      name,
 		conn:      nil,
-		sendQueue: owner.sendQueue,
+		out:       owner.out,
 		ownerID:   owner.id,
 	}
 	registerClient(synth)

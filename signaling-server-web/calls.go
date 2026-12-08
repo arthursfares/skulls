@@ -101,6 +101,13 @@ func (s *Store) JoinExpress(code string, username string) (CallSummary, error) {
 	return CallSummary{ID: r.ID, Owner: r.Owner}, nil
 }
 
+// NOTE. IsExpress reports whether roomID is an express call.
+func (s *Store) IsExpress(roomID string) (bool, error) {
+	var n int64
+	err := s.db.Model(&dbRoom{}).Where("id = ? AND express", roomID).Count(&n).Error
+	return n > 0, err
+}
+
 func (s *Store) ExpressRoomIDs() ([]string, error) {
 	var ids []string
 	err := s.db.Model(&dbRoom{}).Where("express").Pluck("id", &ids).Error
