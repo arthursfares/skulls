@@ -20,22 +20,8 @@ services:
       CHAT_ENCRYPTION_KEY: ${CHAT_ENCRYPTION_KEY:?set CHAT_ENCRYPTION_KEY (openssl rand -base64 32)}
       # previous keys, comma-separated, after a rotation
       CHAT_ENCRYPTION_OLD_KEYS: ${CHAT_ENCRYPTION_OLD_KEYS:-}
-      # the SFU for the web client's calls (see README). All call media goes
-      # through this one UDP port, published below; SFU_PUBLIC_IP is the
-      # host's public address, which clients reach it on. Set SFU_UDP_PORT
-      # to an empty string to go back to a peer-to-peer mesh.
-      SFU_UDP_PORT: ${SFU_UDP_PORT-50000}
-      SFU_PUBLIC_IP: ${SFU_PUBLIC_IP:?set SFU_PUBLIC_IP to this host's public IP (the SFU advertises it)}
-      # optional: TURN, for clients behind networks that block UDP or direct
-      # connections (see README). Start the coturn service below with
-      # `docker compose --profile turn up -d`, and point TURN_URLS at it.
-      TURN_URLS: ${TURN_URLS:-}
-      TURN_SECRET: ${TURN_SECRET:-}
     expose:
       - "8080"
-    ports:
-      # the same number on both sides: it's the port the SFU advertises
-      - "${SFU_UDP_PORT:-50000}:${SFU_UDP_PORT:-50000}/udp"
     networks:
       - internal
     security_opt:
@@ -53,38 +39,6 @@ services:
   #     - internal
   #   security_opt:
   #     - no-new-privileges:true
-
-  # Optional TURN relay (coturn), only started with `--profile turn`. Host
-  # networking, because it needs a whole UDP port range. Credentials are
-  # short-lived and minted by the signaling server from TURN_SECRET.
-  # Open 3478/udp, 3478/tcp and 49160-49200/udp in the host's firewall.
-  coturn:
-    image: coturn/coturn:4.6
-    profiles: ["turn"]
-    restart: unless-stopped
-    network_mode: host
-    environment:
-      TURN_SECRET: ${TURN_SECRET:-}
-      TURN_REALM: ${TURN_REALM:-skulls}
-      # behind 1:1 NAT (most cloud VMs): the public IP, or "public/private"
-      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-${SFU_PUBLIC_IP:-}}
-    entrypoint: ["/bin/sh", "-c"]
-    # private address ranges are denied so the relay can't reach internal networks
-    command:
-      - |
-        [ -n "$$TURN_SECRET" ] || { echo "coturn: set TURN_SECRET (openssl rand -hex 32)"; exit 1; }
-        exec turnserver -n --log-file=stdout --no-cli --fingerprint \
-          --use-auth-secret --static-auth-secret="$$TURN_SECRET" --realm="$$TURN_REALM" \
-          --listening-port=3478 --min-port=49160 --max-port=49200 \
-          --no-tls --no-dtls --no-multicast-peers \
-          $${TURN_EXTERNAL_IP:+--external-ip=$$TURN_EXTERNAL_IP} \
-          --denied-peer-ip=10.0.0.0-10.255.255.255 \
-          --denied-peer-ip=172.16.0.0-172.31.255.255 \
-          --denied-peer-ip=192.168.0.0-192.168.255.255 \
-          --denied-peer-ip=100.64.0.0-100.127.255.255 \
-          --denied-peer-ip=169.254.0.0-169.254.255.255
-    security_opt:
-      - no-new-privileges:true
 
   caddy:
     image: caddy:2-alpine

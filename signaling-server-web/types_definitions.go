@@ -12,7 +12,7 @@ import (
 
 // SignalMessage is the envelope for everything sent over the socket.
 type SignalMessage struct {
-	Type 			string          		`json:"type"`           // "offer", "answer", "ice-candidate", "welcome", "error", "peer-data", "sfu-reset", "roll-request", "roll-result", "spawn-synthetic", "synthetic-welcome", "despawn-synthetic".
+	Type 			string          		`json:"type"`           // "offer", "answer", "ice-candidate", "welcome", "error", "roll-request", "roll-result", "spawn-synthetic", "synthetic-welcome", "despawn-synthetic".
 	From 			string         			`json:"from,omitempty"` // sender's peer ID (server fills this in)
 	To   			string          		`json:"to,omitempty"`   // target peer ID (required for offer/answer/ice-candidate)
 	As   			string          		`json:"as,omitempty"`   // sign this message as a synthetic identity the sender owns, instead of their own ID
@@ -22,8 +22,9 @@ type SignalMessage struct {
 type Client struct {
 	id				string
 	name			string
-	conn			*websocket.Conn 		// nil for synthetic clients - out is shared with the owner's real connection instead
-	out				*outbox					// messages waiting to go out on the socket (see outbox.go)
+	conn			*websocket.Conn 		// nil for synthetic clients - sendQueue is aliased to the owner's real connection instead
+	sendQueue		chan SignalMessage
+	writerDone 		chan struct{}
 	ownerID			string 					// empty for real clients; owning client's id for synthetic ones
 }
 
